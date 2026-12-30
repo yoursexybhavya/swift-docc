@@ -9,9 +9,6 @@
 */
 
 #if canImport(FoundationXML)
-// TODO: Consider other HTML rendering options as a future improvement (rdar://165755530)
-// XML nodes are still used to parse raw HTML in the markup.
-private import FoundationXML
 private import FoundationEssentials
 internal import struct Foundation.CharacterSet
 #else
@@ -219,31 +216,10 @@ package struct MarkdownRenderer<Provider: LinkProvider, Parser: RenderableDirect
         output.append(hr)
     }
     
-    private func _removeComments(from node: XMLNode) {
-        guard let element = node as? XMLElement,
-              let children = element.children
-        else {
-            return
-        }
-        
-        let withoutComments = children.filter { $0.kind != .comment }
-        element.setChildren(withoutComments)
-        
-        for child in withoutComments {
-            _removeComments(from: child)
-        }
-    }
-    
     /// Transforms a block of HTML in the source markdown into nodes representing the same structure with all the comments removed.
     func visitHTMLBlock(_ html: HTMLBlock, into output: inout [HTMLNode]) {
-        do {
-            let parsed = try XMLElement(xmlString: html.rawHTML)
-            _removeComments(from: parsed)
-            if let element = HTMLNode(from: parsed) {
-                output.append(element)
-            }
-        } catch {
-            return // Don't add anything to the output
+        if let element = HTMLNode(xmlString: html.rawHTML) {
+            output.append(element)
         }
     }
     
@@ -805,9 +781,9 @@ package struct MarkdownRenderer<Provider: LinkProvider, Parser: RenderableDirect
             // Next, check if its empty element (for example `<br>` or `<hr>`) that's complete on its own.
             
             
-            // On non-Darwin platforms, `XMLElement(xmlString:)` sometimes crashes for certain invalid / incomplete XML strings.
-            // To minimize the risk of this happening, don't try to parse the XML string as an empty HTML element unless it ends with "/>"
-            if rawHTML.hasSuffix("/>"), let parsed = try? XMLElement(xmlString: rawHTML), let node = HTMLNode(from: parsed) {
+            // Parse self-closing empty HTML tags safely without using `XMLElement(xmlString:)`,
+            // avoiding `FoundationXML` crashes on invalid or incomplete XML strings.
+            if rawHTML.hasSuffix("/>"), let node = HTMLNode(xmlString: rawHTML) {
                 output.append(node)
             }
             // Lastly, check if this is the start of an HTML element that needs to be constructed out of more than one markup element
@@ -837,11 +813,10 @@ package struct MarkdownRenderer<Provider: LinkProvider, Parser: RenderableDirect
             
             // If this wasn't a comment, accumulate more raw HTML to try and parse
             rawHTML += next.detachedFromParent.format()
-            // On non-Darwin platforms, `XMLElement(xmlString:)` sometimes crashes for certain invalid / incomplete XML strings.
-            // To minimize the risk of this happening, don't try to parse the XML string as an empty HTML element unless it ends with "/>"
-            if html?.rawHTML == expectedClosingTag, let parsed = try? XMLElement(xmlString: rawHTML) {
+            // Parse complete inline HTML spans via `XMLParser` without invoking `XMLElement(xmlString:)`.
+            if html?.rawHTML == expectedClosingTag, let node = HTMLNode(xmlString: rawHTML) {
                 remainder = copy // Skip over all the elements that were used to create that HTML element.
-                return HTMLNode(from: parsed) // Include the valid HTML element in the output.
+                return node // Include the valid HTML element in the output.
             }
         }
         // If we reached the end of the _inline_ markup without parsing a valid HTML element, skip just that opening markup without updating `remainder`

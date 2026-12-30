@@ -1628,6 +1628,39 @@ struct HTMLRenderingTests {
         
         return try #require(pageInfo.prettyHTMLString, sourceLocation: sourceLocation)
     }
+
+    @Test
+    func rendersEmbeddedHTMLAndSkipsInvalidOrCommentHTMLBlocks() async throws {
+        let catalog = Folder(name: "unit-test.docc") {
+            TextFile(name: "Root.md") { """
+                # Root
+
+                Article with embedded HTML.
+
+                ## Discussion
+
+                <!-- standalone comment block -->
+
+                <details>
+                  <summary>Details<!-- inline comment --></summary>
+                  <p>Some <strong>important</strong> note.</p>
+                </details>
+
+                <details>
+                  <summary>Unclosed block
+                """
+            }
+        }
+
+        let context = try await load(catalog: catalog)
+        #expect(context.diagnostics.isEmpty, "Encountered unexpected problems: \(context.diagnostics.map(\.summary))")
+
+        let reference = try #require(context.soleRootModuleReference)
+        let html = try prettyHTMLString(reference: reference, in: context)
+        #expect(html.contains("<details>\n      <summary>Details</summary>\n      <p>\n        Some <strong>important</strong> note.\n      </p>\n    </details>"))
+        #expect(!html.contains("standalone comment block"))
+        #expect(!html.contains("Unclosed block"))
+    }
 }
 
 private extension HTMLRenderer.RenderedPageInfo {

@@ -1096,6 +1096,28 @@ struct MarkdownRendererTests {
             </p>
             """
         )
+        
+        // Standalone comment blocks, unclosed/invalid HTML blocks, and unknown outer tags should be skipped safely without crashing.
+        assert(
+            rendering: "<!-- standalone comment block -->",
+            prettyFormatted: false,
+            matches: ""
+        )
+        assert(
+            rendering: "<details>\n<summary>Unclosed block",
+            prettyFormatted: false,
+            matches: ""
+        )
+        assert(
+            rendering: "<div><unknown-element><p>Ignored subtree</p></unknown-element></div>",
+            prettyFormatted: false,
+            matches: "<div></div>"
+        )
+        assert(
+            rendering: "<div id=\"first\" ID=\"second\"><br/><custom>drop</custom><p>Keep<!-- c --> text</p></div>",
+            prettyFormatted: false,
+            matches: "<div id=\"first\"><br><p>Keep text</p></div>"
+        )
     }
     
     @discardableResult
